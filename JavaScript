@@ -1,0 +1,48 @@
+// Admin: List Overview (Users, Pending Deposits, Pending KYC)
+app.get("/api/admin/overview", authenticateAdmin, async (_req, res) => {
+  try {
+    const usersRes = await pool.query(
+      `SELECT id, full_name, email, country, currency, deposit_balance, profit_balance, kyc_status, created_at
+       FROM users ORDER BY created_at DESC LIMIT 100`
+    );
+
+    const depositsRes = await pool.query(
+      `SELECT t.id, t.user_id, t.amount, t.method, t.status, t.created_at, u.full_name, u.email, u.currency
+       FROM transactions t
+       JOIN users u ON u.id = t.user_id
+       WHERE t.type = 'DEPOSIT'
+       ORDER BY t.created_at DESC LIMIT 50`
+    );
+
+    const kycRes = await pool.query(
+      `SELECT k.id, k.user_id, k.document_type, k.document_number, k.front_image_path, k.back_image_path, k.submitted_at,
+              u.full_name, u.email, u.kyc_status
+       FROM kyc_submissions k
+       JOIN users u ON u.id = k.user_id
+       ORDER BY k.submitted_at DESC LIMIT 50`
+    );
+
+    res.json({
+      users: usersRes.rows,
+      deposits: depositsRes.rows,
+      kycSubmissions: kycRes.rows,
+    });
+  } catch (err) {
+    console.error("Admin overview error:", err);
+    res.status(500).json({ error: "Failed to load admin overview" });
+  }
+});
+
+// Admin: Manually Adjust User Deposit or Profit Balance
+app.post("/api/admin/users/:userId/balance", authenticateAdmin, async (req, res) => {
+  try {
+    const { depositBalance, profitBalance } = req.body;
+    await pool.query(
+      `UPDATE users SET deposit_balance = $1, profit_balance = $2 WHERE id = $3`,
+      [Number(depositBalance), Number(profitBalance), req.params.userId]
+    );
+    res.json({ message: "User balances updated" });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update balances" });
+  }
+});
